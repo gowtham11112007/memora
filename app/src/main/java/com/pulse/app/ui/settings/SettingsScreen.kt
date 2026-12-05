@@ -133,6 +133,7 @@ fun SettingsScreen(
     val vm: SettingsViewModel = viewModel(factory = viewModelFactory { initializer { SettingsViewModel(graph) } })
     val state by vm.state.collectAsStateWithLifecycle()
     val accessOn by rememberNotificationAccess()
+    val batteryLimited by rememberBatteryLimited()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var evening by remember { mutableStateOf(EveningBrief.isOn(context)) }
@@ -184,6 +185,7 @@ fun SettingsScreen(
                 context.startActivity(Intent.createChooser(send, "Export my records"))
             }
         },
+        batteryLimited = batteryLimited,
         demoOn = graph.demo,
         onDemo = { on ->
             (context.applicationContext as PulseApp).switchDemo(on)
@@ -216,12 +218,14 @@ fun SettingsContent(
     onAutoReminders: (Boolean) -> Unit = {},
     appLockOn: Boolean = false,
     onAppLock: (Boolean) -> Unit = {},
+    batteryLimited: Boolean = false,
 ) {
     var showPrivacy by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val readingNote = when {
         !accessOn -> "Off. Tap to turn on"
+        batteryLimited -> "May miss messages. Tap to fix"
         state.allowedApps == 1 -> "On · 1 source"
         else -> "On · ${state.allowedApps} sources"
     }

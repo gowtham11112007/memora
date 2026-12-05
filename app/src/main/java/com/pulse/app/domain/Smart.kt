@@ -37,6 +37,15 @@ enum class Repeat(val label: String) {
         fun of(name: String): Repeat = entries.firstOrNull { it.name == name } ?: NONE
     }
 
+    /** A date further off than this has already moved on, so a payment now belongs to the last one. */
+    val halfPeriodMs: Long
+        get() = when (this) {
+            NONE -> 0L
+            DAILY -> 12L * 60 * 60 * 1000
+            WEEKLY -> 84L * 60 * 60 * 1000
+            MONTHLY -> 15L * 24 * 60 * 60 * 1000
+        }
+
     /** The next time after [dueAt] that's still in the future, in case the phone was off for a while. */
     fun next(dueAt: Long, now: Long, zone: ZoneId): Long? {
         if (this == NONE) return null

@@ -31,7 +31,9 @@ object CaptureGate {
         val body = text.orEmpty().trim()
         if (body.isEmpty()) return CaptureDecision.DROPPED_EMPTY
         // 2. Sensitive: dropped before anything is stored.
-        if (PrivacyFilter.isSensitive("${title.orEmpty()} $body")) return CaptureDecision.DROPPED_SENSITIVE
+        if (PrivacyFilter.isSensitive("${title.orEmpty()} $body") && !PrivacyFilter.isPaymentWithWarning(title, body)) {
+            return CaptureDecision.DROPPED_SENSITIVE
+        }
         return CaptureDecision.STORE
     }
 }

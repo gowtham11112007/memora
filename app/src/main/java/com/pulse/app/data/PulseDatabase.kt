@@ -11,7 +11,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MerchantRule::class, Reminder::class, AppSeen::class, Note::class,
         ContactRule::class, ActivityEntry::class, Todo::class, ChatEntry::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = false,
 )
 abstract class PulseDatabase : RoomDatabase() {
@@ -27,6 +27,17 @@ abstract class PulseDatabase : RoomDatabase() {
     abstract fun activityDao(): ActivityDao
     abstract fun todoDao(): TodoDao
     abstract fun chatDao(): ChatDao
+}
+
+/** Lets a reminder or to-do ask whether a message has finished it. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        listOf("task", "todo").forEach { table ->
+            listOf("doneQuestion", "doneEvidence", "doneFrom").forEach { column ->
+                db.execSQL("ALTER TABLE `$table` ADD COLUMN `$column` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+    }
 }
 
 /** Adds saved chats. */

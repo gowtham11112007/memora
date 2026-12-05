@@ -1,6 +1,8 @@
-# Data model (Room, database version 8)
+# Data model (Room, database version 9)
 
 The database file is encrypted with SQLCipher. The tables below are unchanged by that. See [privacy.md](privacy.md).
+
+`MIGRATION_8_9` adds `doneQuestion`, `doneEvidence` and `doneFrom` to `task` and `todo`: a question waiting for an answer about whether a message finished this item, what made Memora ask, and the app it came from.
 
 `MIGRATION_7_8` adds `chat_turn`: `id`, `conversation` (indexed), `question`, `answer`, `source`, `notes`, `at` (indexed). Saved chats, kept until deleted, up to 500 turns.
 

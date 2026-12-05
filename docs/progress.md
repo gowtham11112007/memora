@@ -19,6 +19,8 @@
 - **AI reads Second Brain:** chat answers from notes chosen for each question, with a switch. Worked live from the Mac against the real services, but not yet on a phone.
 - **Chat history:** chats are saved on the phone, with new chat, reopen, search, delete and undo, and the AI can use earlier chats. Tested on the Mac only.
 - **Fingerprint App lock:** uses Android's own prompt with the PIN as a fallback. It can only be tried on a real phone, and hasn't been yet.
+- **Reading sent and received money (0.10.0):** a test of 56 messages in the style of Indian banks and UPI apps went from 35 read correctly to all 56, while real codes, requests, adverts and future debits stay out. Fixed: safety warnings dropping the whole payment, adverts cancelling a payment, payments only in the title, stacks of SMS read as one line, `Dr.` and `Cr.`, refunds of cancelled orders, business SMS without bank words, and names running into dates. Memora also reads what's still in the tray when Android reconnects it, warns when battery saving may stop it, and says on the bell page when money was seen but not recorded. These samples are written by hand, so this isn't a measure of real accuracy.
+- **Reminders that close themselves (0.10.0):** a payment or a "delivered / submitted / booked / paid" message asks about the matching reminder or to-do, by popup and in the app. Yes clears it, and a repeating one moves to its next date. Tested on the Mac only.
 - **Encrypted database (0.9.0):** SQLCipher with a Keystore-sealed key. Existing data converts once on update, and Settings → Privacy shows the real state, read from the file. The conversion SQL ran on real SQLCipher 4.20 on the Mac with Memora's real schema and a leftover write-ahead log, and everything else around it is tested with a fake engine. The library itself only runs on Android, so it hasn't run yet.
 - **Sent money:** bank alerts are no longer thrown away because of a safety note or advert at the end, and more wordings are read. Tested with written samples, not the user's real SMS.
 - **Allowed apps:** redesigned, with a pinned search box and filters.
@@ -38,6 +40,7 @@ reminders, and it no longer stores any message without money or a date.
 - Gemini from inside the app. The request format was tested live from the Mac once, and the app code against a local server that copies that format.
 - Resend for real. It is tested only against a local server, because it needs the user's key.
 - The reminder popup and its Yes/No buttons on a real phone.
+- Anything new in 0.10.0 on a real phone: the popup and its buttons, catching up after a reconnect, Android's battery question, and real bank SMS. The notification reader is tested with real Android notification objects, but only on the Mac.
 - The encrypted database on any Android device: the library loading, Android Keystore, the wrapper's own calls, and converting real data on update. If any of these fail, Memora should stay on the plain file, and Settings → Privacy should not say "Encrypted on this phone".
 - App lock's unlock prompt, and exact alarms firing on time with the phone idle. Setting the alarm is tested, firing is not.
 - All notification buttons on a real phone. Their logic is tested, but tapping them and a repeat rescheduling from inside its own background job are not.
@@ -59,6 +62,10 @@ reminders, and it no longer stores any message without money or a date.
 - Balance, budget and settings, including typed AI keys, are in private app settings and aren't encrypted.
 - Android won't install an older version over this one. Going back to 0.8.0 means uninstalling, which deletes all data.
 - If a phone's Keystore ever permanently lost the key, the encrypted database couldn't be opened and the app would crash until its data is cleared. The file is kept on purpose. This hasn't been seen, only reasoned about.
+- A message is lost if Android had Memora stopped and the notification was swiped away before it came back. Force-stopping stops reading altogether.
+- Payment messages in Hindi, Tamil or other languages aren't read. Only English wording is covered.
+- Android 15 and later can hide a message from Memora. The bell page says so, but the message can't be read.
+- A record added by hand doesn't ask about a matching reminder. Only notifications do.
 - Not built: retention setting, FTS5 search.
 
 ## Next

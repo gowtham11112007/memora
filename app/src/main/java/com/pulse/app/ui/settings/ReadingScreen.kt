@@ -1,5 +1,6 @@
 package com.pulse.app.ui.settings
 
+import android.os.PowerManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -108,10 +109,11 @@ private data class Sample(val title: String, val text: String)
 private fun paymentSample(press: Int): Sample {
     val ref = (100_000_000_000L..999_999_999_999L).random()
     return listOf(
+        Sample("Google Pay", "Paid ₹500.00 to Rahul Kumar. UPI Ref No. $ref"),
         Sample("Google Pay", "Paid ₹250.00 to Swiggy. UPI Ref No. $ref"),
         Sample("Google Pay", "₹1,200.00 sent to Uber India. UPI Ref $ref"),
         Sample("Google Pay", "Received ₹5,000.00 from Rahul Kumar. UPI Ref $ref"),
-    )[press % 3]
+    )[press % 4]
 }
 private val OTP_SAMPLE = Sample("Google Pay", "482913 is your OTP for login. Do not share it with anyone.")
 
@@ -187,15 +189,25 @@ class ReadingViewModel(private val graph: PulseGraph) : ViewModel() {
 private fun isListenerEnabled(context: Context): Boolean =
     NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
-/** Re-checks the permission every time the app comes back to the foreground (e.g. from Settings). */
+private fun isBatteryLimited(context: Context): Boolean =
+    !context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
 @Composable
-fun rememberNotificationAccess(): State<Boolean> {
+fun rememberNotificationAccess(): State<Boolean> = rememberOnResume(::isListenerEnabled)
+
+/** Battery saving is the most likely reason Android stops reading, and then messages are missed. */
+@Composable
+fun rememberBatteryLimited(): State<Boolean> = rememberOnResume(::isBatteryLimited)
+
+/** Re-checks every time the app comes back to the foreground (e.g. from Settings). */
+@Composable
+private fun rememberOnResume(check: (Context) -> Boolean): State<Boolean> {
     val context = LocalContext.current
-    val state = remember { mutableStateOf(isListenerEnabled(context)) }
+    val state = remember { mutableStateOf(check(context)) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) state.value = isListenerEnabled(context)
+            if (event == Lifecycle.Event.ON_RESUME) state.value = check(context)
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
@@ -210,6 +222,7 @@ fun ReadingScreen(snackbar: SnackbarHostState, onBack: () -> Unit) {
     val vm: ReadingViewModel = viewModel(factory = viewModelFactory { initializer { ReadingViewModel(graph) } })
     val state by vm.state.collectAsStateWithLifecycle()
     val accessOn by rememberNotificationAccess()
+    val batteryLimited by rememberBatteryLimited()
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     var paused by remember { mutableStateOf(graph.aiSettings.isPaused()) }
 
@@ -224,10 +237,13 @@ fun ReadingScreen(snackbar: SnackbarHostState, onBack: () -> Unit) {
         onBack = onBack,
         onOpenAccess = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
         onOpenBattery = {
-            context.startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
-            )
+            val packageUri = Uri.parse("package:${context.packageName}")
+            val appInfo = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
+            // Android's own one-tap question. Some phones don't have it, so App info is the way back.
+            val ask = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri)
+            runCatching { context.startActivity(if (batteryLimited) ask else appInfo) }.onFailure { context.startActivity(appInfo) }
         },
+        batteryLimited = batteryLimited,
         onToggle = vm::setAllowed,
         onPayment = vm::simulatePayment,
         onOtp = vm::simulateOtp,
@@ -257,6 +273,7 @@ fun ReadingContent(
     onOtp: () -> Unit,
     paused: Boolean = false,
     onPause: (Boolean) -> Unit = {},
+    batteryLimited: Boolean = false,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf(AppFilter.ALL) }
@@ -282,7 +299,7 @@ fun ReadingContent(
     ) {
         item { ScreenHeader("Allowed apps", onBack) }
         item {
-            StatusRow(accessOn, paused, all.count { it.allowed }, all.size, onOpenAccess, Modifier.padding(top = 14.dp).riseIn(0))
+            StatusRow(accessOn, paused, all.count { it.allowed }, all.size, onOpenAccess, Modifier.padding(top = 14.dp).riseIn(0), batteryLimited, onOpenBattery)
         }
         stickyHeader(key = "search") {
             Column(
@@ -370,9 +387,19 @@ fun ReadingContent(
 
 /** One calm line, and a button only when something needs doing. */
 @Composable
-private fun StatusRow(accessOn: Boolean, paused: Boolean, allowed: Int, total: Int, onOpenAccess: () -> Unit, modifier: Modifier) {
+private fun StatusRow(
+    accessOn: Boolean,
+    paused: Boolean,
+    allowed: Int,
+    total: Int,
+    onOpenAccess: () -> Unit,
+    modifier: Modifier,
+    batteryLimited: Boolean = false,
+    onFixBattery: () -> Unit = {},
+) {
     val scheme = MaterialTheme.colorScheme
-    val working = accessOn && !paused
+    val mayStop = accessOn && !paused && batteryLimited
+    val working = accessOn && !paused && !batteryLimited
     val fill = if (working) scheme.tertiaryContainer else scheme.errorContainer
     val ink = if (working) scheme.onTertiaryContainer else scheme.onErrorContainer
     Surface(shape = MaterialTheme.shapes.medium, color = fill, modifier = modifier.fillMaxWidth()) {
@@ -382,18 +409,21 @@ private fun StatusRow(accessOn: Boolean, paused: Boolean, allowed: Int, total: I
                     when {
                         !accessOn -> "Reading is off"
                         paused -> "Reading is paused"
+                        mayStop -> "Reading may stop"
                         else -> "Reading is on"
                     },
                     style = MaterialTheme.typography.titleMedium,
                     color = ink,
                 )
                 Text(
-                    if (accessOn) "$allowed of $total apps allowed" else "Android needs your permission first. If it says restricted, open App info, tap ⋮, then Allow restricted settings.",
+                    if (mayStop) "Android can stop Memora to save battery, and messages get missed. Tap Fix and choose Allow."
+                    else if (accessOn) "$allowed of $total apps allowed" else "Android needs your permission first. If it says restricted, open App info, tap ⋮, then Allow restricted settings.",
                     style = MaterialTheme.typography.bodySmall,
                     color = ink.copy(alpha = 0.78f),
                 )
             }
             if (!accessOn) Button(onClick = onOpenAccess) { Text("Turn on") }
+            if (mayStop) Button(onClick = onFixBattery) { Text("Fix") }
         }
     }
 }

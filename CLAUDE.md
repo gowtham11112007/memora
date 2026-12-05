@@ -8,7 +8,8 @@ Target device: Nothing Phone (3a), Android 16. minSdk 26, targetSdk 35, package 
 - INTERNET is only for AI chat, Smart reading and Resend email. Chat sends what the user types, plus category totals only if they opt in.
 - Record questions, chat commands and offline answers run on the phone. The built-in keys live only in the gitignored secrets.properties, never in code or Git. The AI adds to the word rules and never replaces them, and money is decided by rules alone.
 - Detected reminders and to-dos stay unconfirmed until the user says yes on the popup. Only exception: the opt-in Automatic reminders setting, for clear dates from non-chat apps, with Undo.
-- Allowed-apps only (default none). Drop OTP/password/CVV/PIN messages before storing.
+- Allowed-apps only (default none). Drop OTP/password/CVV/PIN messages before storing. Only exception: a finished payment whose only sensitive words are a safety warning with no 3-digit run in it (PrivacyFilter.isPaymentWithWarning). The warning is removed before saving.
+- FollowUps only ever asks. Never clear a reminder or to-do without a yes, and never count a chat app's message as proof that something happened.
 - Rules/regex first, LLM later and optional. Never let an LLM write or run raw SQL.
 - Keep code minimal. Every regex change needs a unit test with a real sample message.
 - Keep only money, reminder, to-do and useful note messages, from allowed apps. SMS and chat apps need a bank alert before anything counts as money. Everyday chat matches no rule and is dropped.

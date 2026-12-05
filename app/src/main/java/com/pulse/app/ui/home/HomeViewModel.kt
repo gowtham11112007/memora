@@ -53,7 +53,7 @@ data class HomeUiState(
 
 /** A suggestion whose date has already passed is no longer worth asking about. */
 fun countNeedsAnswer(reminders: List<Reminder>, todos: List<Todo>, now: Long): Int =
-    reminders.count { !it.confirmed && !it.done && it.dueAt >= now } + todos.count { !it.confirmed }
+    reminders.count { it.isAsking || (!it.confirmed && !it.done && it.dueAt >= now) } + todos.count { it.isAsking || !it.confirmed }
 
 class HomeViewModel(private val app: PulseGraph) : RecordActionsViewModel(app) {
     private val range = MutableStateFlow(TimeRange.TODAY)

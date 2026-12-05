@@ -14,7 +14,7 @@ Turn Demo mode off afterwards. While it's on, new real payments go into the samp
 
 **Home (60 seconds).** Show the total balance and what was deducted today. Switch Today, This week and This month. Slide Spent to Received. Point to Today's brief, the budget and the weekly chart.
 
-**Live capture (60 seconds).** Settings → Notification reading → Demo tools. Tap **Payment**, then go Home and show the new record. Then tap **OTP code** and show it was dropped. "An OTP never gets stored. Long reference numbers are masked too." Open Records → Raw text to prove it.
+**Live capture (60 seconds).** Settings → Notification reading → Demo tools. Tap **Payment**. A popup asks "Did you pay Rahul Kumar?" about the sample reminder "Pay Rahul 500 for lunch". Tap Yes, clear it, then show the record on Home. "It noticed I already paid, so it doesn't nag me." If the popup doesn't show, the same question is at the top of Calendar. Then tap **OTP code** and show it was dropped. "An OTP never gets stored. Long reference numbers are masked too." Open Records → Raw text to prove it.
 
 **Second brain (45 seconds).** Open the star tab. Show that bills, deliveries and tickets are sorted by type. Search for something. Open Calendar and confirm a reminder Memora was unsure about. Open the To-do list and accept the suggestion from a message.
 

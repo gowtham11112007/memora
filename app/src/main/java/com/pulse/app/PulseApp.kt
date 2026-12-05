@@ -1,5 +1,9 @@
 package com.pulse.app
 
+import com.pulse.app.service.PulseNotificationListener
+import android.service.notification.NotificationListenerService
+import android.content.ComponentName
+import com.pulse.app.data.MIGRATION_8_9
 import android.app.Application
 import android.content.Context
 import androidx.room.Room
@@ -35,7 +39,7 @@ class PulseGraph(val appContext: Context, val demo: Boolean = false) {
     private val dbName = if (demo) "pulse-demo.db" else "pulse.db"
     val db: PulseDatabase =
         Room.databaseBuilder(appContext, PulseDatabase::class.java, dbName)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
             .openHelperFactory(DatabaseHelperFactory(SqlCipherEngine(appContext)))
             .build()
 
@@ -58,11 +62,19 @@ class PulseGraph(val appContext: Context, val demo: Boolean = false) {
         onTodoSuggested = { ReminderPrompt.showTodo(appContext, it) },
         smartReadingOn = { aiSettings.isSmartReading() && ai.hasAi() },
         smartReader = { sender, text, at -> SmartReader.read(ai.readingModels(), sender, text, at) },
+        onDoneAsked = { ReminderPrompt.showDoneAsk(appContext, it) },
+        onTodoDoneAsked = { ReminderPrompt.showTodoDoneAsk(appContext, it) },
     )
 }
 
 class PulseApp : Application() {
     @Volatile private var current: PulseGraph? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        // Asks for notification reading back whenever anything wakes the app. It does nothing if reading is already on.
+        runCatching { NotificationListenerService.requestRebind(ComponentName(this, PulseNotificationListener::class.java)) }
+    }
 
     val graph: PulseGraph
         get() = current ?: synchronized(this) {

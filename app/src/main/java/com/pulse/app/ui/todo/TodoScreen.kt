@@ -1,5 +1,7 @@
 package com.pulse.app.ui.todo
 
+import com.pulse.app.service.NotificationActions
+import com.pulse.app.ui.components.DoneAskCard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -69,7 +71,7 @@ class TodoViewModel(private val graph: PulseGraph) : ViewModel() {
     }
 
     fun toggle(todo: Todo) {
-        viewModelScope.launch { dao.update(todo.copy(done = !todo.done)) }
+        viewModelScope.launch { dao.update(todo.withoutAsk().copy(done = !todo.done)) }
     }
 
     fun accept(todo: Todo) {
@@ -100,6 +102,15 @@ class TodoViewModel(private val graph: PulseGraph) : ViewModel() {
         }
     }
 
+    /** The same steps as the popup's buttons, so answering here and there can't differ. */
+    fun answerDone(todo: Todo, yes: Boolean) {
+        viewModelScope.launch {
+            NotificationActions(graph.db, graph.reminders::schedule, graph.reminders::cancel, graph.reminders::snoozeOnce)
+                .run(if (yes) ReminderPrompt.ACTION_TODO_ASK_YES else ReminderPrompt.ACTION_TODO_ASK_NO, todo.id, System.currentTimeMillis())
+            ReminderPrompt.dismissTodo(graph.appContext, todo.id)
+        }
+    }
+
     fun restore(todo: Todo) {
         viewModelScope.launch { dao.insert(todo) }
     }
@@ -122,6 +133,7 @@ fun TodoScreen(onBack: () -> Unit) {
             undo("To-do deleted") { vm.restore(it) }
         },
         onRemind = vm::remind,
+        onAnswerDone = vm::answerDone,
     )
 }
 
@@ -135,9 +147,11 @@ fun TodoContent(
     onAccept: (Todo) -> Unit,
     onDelete: (Todo) -> Unit,
     onRemind: (Todo) -> Unit = {},
+    onAnswerDone: (Todo, Boolean) -> Unit = { _, _ -> },
 ) {
-    val suggested = todos.filter { !it.confirmed }
-    val open = todos.filter { it.confirmed && !it.done }
+    val asking = todos.filter { it.isAsking }
+    val suggested = todos.filter { !it.confirmed && !it.isAsking }
+    val open = todos.filter { it.confirmed && !it.done && !it.isAsking }
     val done = todos.filter { it.confirmed && it.done }
     LazyColumn(
         modifier = Modifier.fillMaxSize().statusBarsPadding().imePadding(),
@@ -146,11 +160,25 @@ fun TodoContent(
     ) {
         item { ScreenHeader("To-do list", onBack) }
         item { AddRow(onAdd, Modifier.padding(top = 6.dp).riseIn(0)) }
+        if (asking.isNotEmpty()) {
+            item { SectionLabel("Needs your answer", Modifier.padding(top = 8.dp, bottom = 2.dp)) }
+            items(asking, key = { "a-${it.id}" }) { todo ->
+                DoneAskCard(
+                    todo.doneQuestion,
+                    todo.doneEvidence,
+                    todo.doneFrom,
+                    todo.text,
+                    { onAnswerDone(todo, true) },
+                    { onAnswerDone(todo, false) },
+                    Modifier.animateItem(),
+                )
+            }
+        }
         if (suggested.isNotEmpty()) {
             item { SectionLabel("From your messages", Modifier.padding(top = 8.dp, bottom = 2.dp)) }
             items(suggested, key = { it.id }) { SuggestedRow(it, onAccept, onDelete, onRemind, Modifier.animateItem()) }
         }
-        if (open.isEmpty() && suggested.isEmpty() && done.isEmpty()) {
+        if (open.isEmpty() && suggested.isEmpty() && done.isEmpty() && asking.isEmpty()) {
             item { NoteCard(null, "Nothing here yet. Type something above, or say \"add milk to my to-do\" in chat.") }
         }
         if (open.isNotEmpty()) {

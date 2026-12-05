@@ -1,5 +1,7 @@
 package com.pulse.app.ui.components
 
+import com.pulse.app.ui.theme.Lime
+import androidx.compose.material3.TextButton
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -332,6 +334,23 @@ fun RecordRow(
             style = MaterialTheme.typography.titleMedium,
             color = primaryText,
         )
+    }
+}
+
+/** Asks whether a message finished something, and shows what it's about and what made Memora ask. */
+@Composable
+fun DoneAskCard(question: String, evidence: String, from: String, item: String, onYes: () -> Unit, onNo: () -> Unit, modifier: Modifier = Modifier) {
+    val source = rememberOriginLine(from, "")
+    Surface(shape = MaterialTheme.shapes.medium, color = Lime, modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 14.dp, bottom = 4.dp)) {
+            Text(question, style = MaterialTheme.typography.titleMedium, color = Ink)
+            Text(listOfNotNull(evidence, source).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Ink.copy(alpha = 0.78f))
+            Text(item, Modifier.padding(top = 6.dp), style = MaterialTheme.typography.bodyMedium, color = Ink)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onNo) { Text("No, keep it", color = Ink) }
+                TextButton(onClick = onYes) { Text("Yes, clear it", color = Ink) }
+            }
+        }
     }
 }
 

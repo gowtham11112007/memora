@@ -3,11 +3,14 @@
 ```
 Any app posts a notification
   -> PulseNotificationListener.onNotificationPosted        (service/)
+       Also runs on reconnect, for anything still in the tray that was posted while Android had it stopped.
+  -> NotificationReader: stacked messages, inbox lines, big text and short text, ticker. SeenMessages skips reposts.
   -> CaptureRepository.capture(pkg, title, text, postedAt) (data/)
        1. CaptureGate.decide(isAllowed, title, text)       (domain/)
             not allowed      -> IGNORED_NOT_ALLOWED (content never inspected)
             empty            -> DROPPED_EMPTY
             OTP/password/etc -> DROPPED_SENSITIVE (PrivacyFilter)
+              Except a finished payment whose only sensitive words are a safety warning. The warning is removed first.
             else             -> STORE
        2. DROPPED_SENSITIVE: add a time-only row to drop_log
        3. STORE: ExpenseExtractor and DeadlineExtractor read the original text in memory.
@@ -31,7 +34,10 @@ A detected date -> unconfirmed task -> ReminderPrompt popup -> Yes schedules it,
 A message asking for something, with no date -> TaskPredictor -> unconfirmed todo -> popup: Add, Remind me tomorrow, or No.
 A confirmed reminder -> an exact alarm (on time) and a WorkManager job (survives a restart). Whichever runs first calls
   ReminderDelivery and cancels the other -> notification: Done, In 10 min, Tomorrow. Repeating ones move to their next date.
-Unanswered suggestions -> countNeedsAnswer -> a card on Home and a list on Calendar, so a missed popup isn't lost.
+A payment or a "delivered / submitted / booked / paid" message -> FollowUps -> a question saved on the reminder or to-do
+  -> popup: Yes clears it, No keeps it. Nothing is cleared without a yes. A repeating reminder moves to its next date.
+  Payments come from any allowed app. Other messages never count from chat apps, where a friend saying it isn't proof.
+Unanswered suggestions and questions -> countNeedsAnswer -> a card on Home and a list on Calendar, so a missed popup isn't lost.
 Notification buttons -> ReminderPromptReceiver -> NotificationActions (no UI, so it is tested directly).
 A useful message from any allowed app -> BrainClassifier -> short masked note. Everyday chat matches no rule and is dropped.
 Smart reading -> readSmartly, outside the capture lock -> SmartReader -> Gemini, then Groq. Its checked reply adds to the

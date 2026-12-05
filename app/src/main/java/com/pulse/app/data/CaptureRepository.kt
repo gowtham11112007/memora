@@ -1,5 +1,8 @@
 package com.pulse.app.data
 
+import com.pulse.app.domain.OpenItem
+import com.pulse.app.domain.FollowUps
+import com.pulse.app.domain.DoneAsk
 import androidx.room.withTransaction
 import com.pulse.app.domain.BrainClassifier
 import com.pulse.app.domain.CaptureDecision
@@ -62,6 +65,8 @@ class CaptureRepository(
     private val onTodoSuggested: (Todo) -> Unit = {},
     private val smartReadingOn: () -> Boolean = { false },
     private val smartReader: suspend (String, String, LocalDateTime) -> AiReading? = { _, _, _ -> null },
+    private val onDoneAsked: (Reminder) -> Unit = {},
+    private val onTodoDoneAsked: (Todo) -> Unit = {},
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     // An SMS and an app can report one payment at the same moment. One at a time means the second sees the first.
@@ -79,8 +84,10 @@ class CaptureRepository(
 
     suspend fun capture(pkg: String, title: String?, text: String?, postedAt: Long): CaptureDecision {
         // The network call happens outside the lock, so a slow reply never holds up a payment.
-        val reading = readSmartly(pkg, title, text)
-        return oneAtATime.withLock { handle(pkg, title, text, postedAt, reading) }
+        // Some apps put the whole message in the title. A digit means it could be a payment, not just a name.
+        val body = if (text.isNullOrBlank() && title?.any(Char::isDigit) == true) title else text
+        val reading = readSmartly(pkg, title, body)
+        return oneAtATime.withLock { handle(pkg, title, body, postedAt, reading) }
     }
 
     /**
@@ -94,7 +101,7 @@ class CaptureRepository(
         if (CaptureGate.decide(true, title, text) != CaptureDecision.STORE) return null
         val sender = cleanSender(title)
         val body = text.orEmpty().trim()
-        if (body.length < MIN_SMART_READ) return null
+        if (body.length < MIN_SMART_READ || PrivacyFilter.isSensitive(body)) return null
         if (isPersonalApp(pkg) && ContactMatcher.match(title, db.contactRuleDao().all()) { it.name }?.starred == false) return null
         if (ExpenseExtractor.looksLikeBankAlert(body) || ExpenseExtractor.extract(sender, body, titleMayBePerson = false) != null) return null
 
@@ -144,7 +151,7 @@ class CaptureRepository(
             }
             gate != CaptureDecision.STORE -> gate
             rule?.starred == false -> CaptureDecision.MUTED
-            else -> store(pkg, cleanSender(title), text.orEmpty().trim(), postedAt, t, rule?.starred == true, reading)
+            else -> store(pkg, cleanSender(title), PrivacyFilter.withoutWarnings(text.orEmpty()).trim(), postedAt, t, rule?.starred == true, reading)
         }
         if (allowed && decision != CaptureDecision.DROPPED_EMPTY) logActivity(pkg, title, decision, t)
         return decision
@@ -167,7 +174,8 @@ class CaptureRepository(
         reading: AiReading?,
     ): CaptureDecision {
         val personal = isPersonalApp(pkg)
-        val bankAlert = !personal || ExpenseExtractor.looksLikeBankAlert(text)
+        val bankAlert = !personal || ExpenseExtractor.looksLikeBankAlert(text) ||
+            (pkg in MESSAGING_PACKAGES && ExpenseExtractor.isBusinessSms(title))
         if (bankAlert) ExpenseExtractor.findBalance(text)?.let { onBalanceSeen(it, t) }
         val money = ExpenseExtractor.extract(title, text, titleMayBePerson = !personal)?.takeIf { bankAlert }
         // The AI adds understanding and the word rules keep working, so a miss by the AI never loses a clear date.
@@ -182,13 +190,22 @@ class CaptureRepository(
             starred -> NoteKind.PEOPLE.takeIf { text.length >= MIN_STARRED_NOTE }
             else -> reading?.kind ?: BrainClassifier.classify("$title. $text")
         }
-        if (money == null && deadline == null && kind == null && todoText == null) return CaptureDecision.NOTHING_USEFUL
+        // A friend saying "it was delivered" in a chat isn't proof, so chats can't finish anything here.
+        val finished = if (pkg in CHAT_PACKAGES) null else FollowUps.forMessage(openItems(), pkg, title, text, t)
+        if (money == null && deadline == null && kind == null && todoText == null && finished == null) {
+            lastDetail = whyNotKept(text, bankAlert)
+            return CaptureDecision.NOTHING_USEFUL
+        }
 
         val merchant = money?.merchant?.let(PrivacyFilter::mask)
         val paymentRef = money?.let { ExpenseExtractor.findReference(text) }
         if (money != null && mergeIfSamePayment(pkg, money, merchant, paymentRef, postedAt)) return CaptureDecision.DUPLICATE
+        // Worked out before the new reminder is saved, so a message can't finish a reminder it just created.
+        val doneAsk = money?.let { FollowUps.forPayment(openItems(), it.type, it.amountPaise, merchant, t) } ?: finished
 
         var todo: Todo? = null
+        var askedReminder: Reminder? = null
+        var askedTodo: Todo? = null
         val reminder = db.withTransaction {
             db.rawEventDao().insert(
                 RawEvent(
@@ -214,6 +231,9 @@ class CaptureRepository(
             if (kind != null) saveNote(title, summary ?: text, kind, pkg, t)
             db.rawEventDao().deleteOlderThan(t - Retention.RAW_EVENT_MS)
             todo = todoText?.let { saveSuggestedTodo(it, pkg, t, title) }
+            if (doneAsk != null) {
+                if (doneAsk.item.isTodo) askedTodo = saveTodoAsk(doneAsk, pkg) else askedReminder = saveReminderAsk(doneAsk, pkg)
+            }
             deadline?.let { saveReminder(it, pkg, title) }
         }
         lastDetail = listOfNotNull(
@@ -221,11 +241,36 @@ class CaptureRepository(
             deadline?.let { "Reminder: " + PrivacyFilter.mask(it.title) },
             todoText?.let { "To-do: " + PrivacyFilter.mask(it) },
             kind?.let { "Saved in ${it.label}" },
+            doneAsk?.let { "Asked: ${it.question}" },
         ).joinToString(" · ")
         reminder?.let(onReminderDetected)
         todo?.let(onTodoSuggested)
+        askedReminder?.let(onDoneAsked)
+        askedTodo?.let(onTodoDoneAsked)
         if (money != null) onRecordSaved()
         return CaptureDecision.STORE
+    }
+
+    /** Reminders and to-dos a new message could finish. One already waiting for an answer isn't asked about again. */
+    private suspend fun openItems(): List<OpenItem> =
+        db.reminderDao().all().filter { !it.done && !it.isAsking }.map { OpenItem(it.id, false, it.title, it.origin, it.source, it.dueAt) } +
+            db.todoDao().all().filter { !it.done && !it.isAsking }.map { OpenItem(it.id, true, it.text, it.origin, it.source, it.createdAt) }
+
+    private suspend fun saveReminderAsk(ask: DoneAsk, pkg: String): Reminder? =
+        db.reminderDao().byId(ask.item.id)
+            ?.copy(doneQuestion = ask.question, doneEvidence = ask.evidence, doneFrom = pkg)
+            ?.also { db.reminderDao().update(it) }
+
+    private suspend fun saveTodoAsk(ask: DoneAsk, pkg: String): Todo? =
+        db.todoDao().byId(ask.item.id)
+            ?.copy(doneQuestion = ask.question, doneEvidence = ask.evidence, doneFrom = pkg)
+            ?.also { db.todoDao().update(it) }
+
+    /** For the bell page, so a payment that wasn't recorded is visible instead of silently gone. Never the message itself. */
+    private fun whyNotKept(text: String, bankAlert: Boolean) = when {
+        text.contains("content hidden", ignoreCase = true) -> "Android hid this message from Memora"
+        bankAlert && ExpenseExtractor.mentionsMoney(text) -> "Mentions money, but wasn't read as a payment"
+        else -> ""
     }
 
     /** WhatsApp adds a count to the sender's name, such as "Rahul (2 messages)". */

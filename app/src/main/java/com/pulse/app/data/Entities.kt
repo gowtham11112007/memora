@@ -72,7 +72,17 @@ data class Reminder(
     @ColumnInfo(defaultValue = "NONE") val repeat: String = "NONE",
     /** Who the message came from, if it came from a message. */
     @ColumnInfo(defaultValue = "") val origin: String = "",
-)
+    /** Set when a message suggests this is finished, and cleared by the user's answer. */
+    @ColumnInfo(defaultValue = "") val doneQuestion: String = "",
+    /** What made Memora ask, such as "₹500 sent to Rahul". */
+    @ColumnInfo(defaultValue = "") val doneEvidence: String = "",
+    /** The app that message came from. */
+    @ColumnInfo(defaultValue = "") val doneFrom: String = "",
+) {
+    val isAsking get() = doneQuestion.isNotEmpty() && !done
+
+    fun withoutAsk() = copy(doneQuestion = "", doneEvidence = "", doneFrom = "")
+}
 
 /** One question and answer in a saved chat. It stays on the phone until the user deletes it. */
 @Entity(tableName = "chat_turn", indices = [Index("conversation"), Index("at")])
@@ -124,7 +134,17 @@ data class Todo(
     val source: String,
     /** Who the message came from, if it came from a message. */
     @ColumnInfo(defaultValue = "") val origin: String = "",
-)
+    /** Set when a message suggests this is finished, and cleared by the user's answer. */
+    @ColumnInfo(defaultValue = "") val doneQuestion: String = "",
+    /** What made Memora ask, such as "₹500 sent to Rahul". */
+    @ColumnInfo(defaultValue = "") val doneEvidence: String = "",
+    /** The app that message came from. */
+    @ColumnInfo(defaultValue = "") val doneFrom: String = "",
+) {
+    val isAsking get() = doneQuestion.isNotEmpty() && !done
+
+    fun withoutAsk() = copy(doneQuestion = "", doneEvidence = "", doneFrom = "")
+}
 
 /** Something to remember: typed by the user, or a short masked line from a useful notification. */
 @Entity(tableName = "note", indices = [Index("createdAt")])

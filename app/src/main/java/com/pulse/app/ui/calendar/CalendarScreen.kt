@@ -1,5 +1,8 @@
 package com.pulse.app.ui.calendar
 
+import com.pulse.app.service.ReminderPrompt
+import com.pulse.app.service.NotificationActions
+import com.pulse.app.ui.components.DoneAskCard
 import android.Manifest
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
@@ -134,7 +137,7 @@ class CalendarViewModel(private val graph: PulseGraph) : ViewModel() {
         graph.db.moneyRecordDao().observeAll(),
         graph.db.todoDao().observeAll(),
     ) { m, day, reminders, records, todos ->
-        CalendarUiState(m, day, LocalDate.now(), reminders, spentByDay(records), todos.count { it.confirmed && !it.done }, todos.count { !it.confirmed })
+        CalendarUiState(m, day, LocalDate.now(), reminders, spentByDay(records), todos.count { it.confirmed && !it.done }, todos.count { !it.confirmed || it.isAsking })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarUiState())
 
     private fun spentByDay(records: List<MoneyRecord>): Map<LocalDate, Long> =
@@ -198,9 +201,18 @@ class CalendarViewModel(private val graph: PulseGraph) : ViewModel() {
         viewModelScope.launch {
             // Ticking a repeating reminder finishes this one and moves it to its next date.
             val next = if (reminder.done) null else Repeat.of(reminder.repeat).next(reminder.dueAt, System.currentTimeMillis(), zone)
-            val updated = if (next != null) reminder.copy(dueAt = next) else reminder.copy(done = !reminder.done)
+            val updated = if (next != null) reminder.withoutAsk().copy(dueAt = next) else reminder.withoutAsk().copy(done = !reminder.done)
             dao.update(updated)
             if (updated.done) graph.reminders.cancel(updated.id) else graph.reminders.schedule(updated)
+        }
+    }
+
+    /** The same steps as the popup's buttons, so answering here and there can't differ. */
+    fun answerDone(reminder: Reminder, yes: Boolean) {
+        viewModelScope.launch {
+            NotificationActions(graph.db, graph.reminders::schedule, graph.reminders::cancel, graph.reminders::snoozeOnce)
+                .run(if (yes) ReminderPrompt.ACTION_ASK_YES else ReminderPrompt.ACTION_ASK_NO, reminder.id, System.currentTimeMillis())
+            ReminderPrompt.dismiss(graph.appContext, reminder.id)
         }
     }
 
@@ -252,6 +264,7 @@ fun CalendarScreen(onOpenTodo: () -> Unit) {
         onOpenTodo = onOpenTodo,
         onChangeTime = vm::changeTime,
         onToTodo = vm::toTodo,
+        onAnswerDone = vm::answerDone,
     )
     if (adding) AddReminderSheet(state.selected, state.today, { adding = false }, vm::add)
 }
@@ -269,13 +282,15 @@ fun CalendarContent(
     onOpenTodo: () -> Unit = {},
     onChangeTime: (Reminder, LocalDateTime) -> Unit = { _, _ -> },
     onToTodo: (Reminder) -> Unit = {},
+    onAnswerDone: (Reminder, Boolean) -> Unit = { _, _ -> },
 ) {
     val zone = ZoneId.systemDefault()
     val byDay = state.reminders.groupBy { it.dueAt.toLocalDate(zone) }
     val now = System.currentTimeMillis()
     // Suggestions are listed together whatever their date, so one on a far-off day still gets seen.
-    val waiting = state.reminders.filter { !it.confirmed && !it.done && it.dueAt >= now }
-    val dayReminders = byDay[state.selected].orEmpty() - waiting.toSet()
+    val asking = state.reminders.filter { it.isAsking }
+    val waiting = state.reminders.filter { !it.confirmed && !it.done && it.dueAt >= now && !it.isAsking }
+    val dayReminders = byDay[state.selected].orEmpty() - waiting.toSet() - asking.toSet()
     LazyColumn(
         modifier = Modifier.fillMaxSize().statusBarsPadding(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 128.dp),
@@ -294,8 +309,19 @@ fun CalendarContent(
                 CircleIconButton(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "Next month", { onMonth(1) })
             }
         }
-        if (waiting.isNotEmpty()) {
+        if (waiting.isNotEmpty() || asking.isNotEmpty()) {
             item { SectionLabel("Needs your answer", Modifier.riseIn(1)) }
+            items(asking, key = { "a-${it.id}" }) { reminder ->
+                DoneAskCard(
+                    reminder.doneQuestion,
+                    reminder.doneEvidence,
+                    reminder.doneFrom,
+                    reminder.title,
+                    { onAnswerDone(reminder, true) },
+                    { onAnswerDone(reminder, false) },
+                    Modifier.animateItem(),
+                )
+            }
             items(waiting, key = { "w-${it.id}" }) { reminder ->
                 ReminderRow(reminder, onToggle, onConfirm, onDelete, Modifier.animateItem(), showDate = true, onChangeTime = onChangeTime, onToTodo = onToTodo)
             }

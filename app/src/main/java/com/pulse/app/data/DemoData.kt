@@ -38,6 +38,7 @@ object DemoData {
             Note(text = "Project review meeting with the team", kind = NoteKind.EVENT.name, createdAt = now - 2 * DAY, source = DEMO),
         )
         val reminders = listOf(
+            Reminder(title = "Pay Rahul 500 for lunch", dueAt = now + DAY, confidence = 1.0, confirmed = true, source = DEMO),
             Reminder(title = "Pay electricity bill", dueAt = now + 2 * DAY, confidence = 0.9, confirmed = true, source = DEMO),
             Reminder(title = "Submit lab record", dueAt = now + DAY, confidence = 1.0, confirmed = true, source = DEMO),
             Reminder(title = "Renew insurance", dueAt = now + 3 * DAY, confidence = 0.7, confirmed = false, source = DEMO, origin = "LIC India"),

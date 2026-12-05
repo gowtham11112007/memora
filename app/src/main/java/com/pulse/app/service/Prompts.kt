@@ -59,6 +59,11 @@ object ReminderPrompt {
     const val ACTION_TODO_YES = "com.pulse.app.TODO_YES"
     const val ACTION_TODO_REMIND = "com.pulse.app.TODO_REMIND"
     const val ACTION_TODO_NO = "com.pulse.app.TODO_NO"
+    const val ACTION_ASK_YES = "com.pulse.app.ASK_YES"
+    const val ACTION_ASK_NO = "com.pulse.app.ASK_NO"
+    const val ACTION_TODO_ASK_YES = "com.pulse.app.TODO_ASK_YES"
+    const val ACTION_TODO_ASK_NO = "com.pulse.app.TODO_ASK_NO"
+    private val TODO_ACTIONS = setOf(ACTION_TODO_YES, ACTION_TODO_REMIND, ACTION_TODO_NO, ACTION_TODO_ASK_YES, ACTION_TODO_ASK_NO)
     const val EXTRA_ID = "id"
 
     private fun notificationId(reminderId: Long) = (100_000 + reminderId).toInt()
@@ -133,6 +138,29 @@ object ReminderPrompt {
         NotificationManagerCompat.from(context).notify(code, notification.build())
     }
 
+    /** "₹500 sent to Rahul · From Google Pay", so the question is never a mystery. */
+    private fun askLine(context: Context, evidence: String, from: String) =
+        listOfNotNull(evidence, fromLine(context, from, "")).joinToString(" · ")
+
+    /** Asks whether a message has finished a reminder. It uses the same slot as any earlier question about it. */
+    fun showDoneAsk(context: Context, reminder: Reminder) {
+        if (!ready(context)) return
+        val code = notificationId(reminder.id)
+        val notification = builder(context, code, reminder.doneQuestion, reminder.title, askLine(context, reminder.doneEvidence, reminder.doneFrom))
+            .addAction(0, "Yes, clear it", action(context, ACTION_ASK_YES, reminder.id))
+            .addAction(0, "No, keep it", action(context, ACTION_ASK_NO, reminder.id))
+        NotificationManagerCompat.from(context).notify(code, notification.build())
+    }
+
+    fun showTodoDoneAsk(context: Context, todo: Todo) {
+        if (!ready(context)) return
+        val code = todoNotificationId(todo.id)
+        val notification = builder(context, code, todo.doneQuestion, todo.text, askLine(context, todo.doneEvidence, todo.doneFrom), Route.TODO)
+            .addAction(0, "Yes, clear it", action(context, ACTION_TODO_ASK_YES, todo.id))
+            .addAction(0, "No, keep it", action(context, ACTION_TODO_ASK_NO, todo.id))
+        NotificationManagerCompat.from(context).notify(code, notification.build())
+    }
+
     /** Action and request code together keep each button's PendingIntent separate. */
     fun action(context: Context, name: String, id: Long): PendingIntent {
         val intent = Intent(context, ReminderPromptReceiver::class.java).setAction(name).putExtra(EXTRA_ID, id)
@@ -149,7 +177,7 @@ object ReminderPrompt {
 
     /** Reminders and to-dos count their ids separately, so a to-do button must only close its own popup. */
     fun dismissFor(context: Context, action: String?, id: Long) {
-        if (action == ACTION_TODO_YES || action == ACTION_TODO_REMIND || action == ACTION_TODO_NO) {
+        if (action in TODO_ACTIONS) {
             dismissTodo(context, id)
         } else {
             dismiss(context, id)
@@ -168,7 +196,9 @@ class NotificationActions(
 ) {
     suspend fun run(action: String?, id: Long, now: Long) {
         when (action) {
-            ReminderPrompt.ACTION_TODO_YES, ReminderPrompt.ACTION_TODO_REMIND, ReminderPrompt.ACTION_TODO_NO -> onTodo(action, id, now)
+            ReminderPrompt.ACTION_TODO_YES, ReminderPrompt.ACTION_TODO_REMIND, ReminderPrompt.ACTION_TODO_NO,
+            ReminderPrompt.ACTION_TODO_ASK_YES, ReminderPrompt.ACTION_TODO_ASK_NO,
+            -> onTodo(action, id, now)
             else -> db.reminderDao().byId(id)?.let { onReminder(action, it, now) }
         }
     }
@@ -185,9 +215,11 @@ class NotificationActions(
             }
             // A repeating reminder has already moved to its next date, so Done has nothing more to do.
             ReminderPrompt.ACTION_DONE -> if (!repeating) {
-                dao.update(reminder.copy(done = true))
+                dao.update(reminder.withoutAsk().copy(done = true))
                 cancel(reminder.id)
             }
+            ReminderPrompt.ACTION_ASK_YES -> finish(reminder, now)
+            ReminderPrompt.ACTION_ASK_NO -> dao.update(reminder.withoutAsk())
             ReminderPrompt.ACTION_SNOOZE -> later(reminder, repeating, now + SNOOZE_MS)
             ReminderPrompt.ACTION_TOMORROW ->
                 later(reminder, repeating, Instant.ofEpochMilli(now).atZone(zone).plusDays(1).toInstant().toEpochMilli())
@@ -195,6 +227,19 @@ class NotificationActions(
                 dao.delete(reminder)
                 cancel(reminder.id)
             }
+        }
+    }
+
+    /** A one-off is done. A repeating one moves to its next date, unless it fired earlier and already has. */
+    private suspend fun finish(reminder: Reminder, now: Long) {
+        val answered = reminder.withoutAsk().copy(confirmed = true)
+        val repeat = Repeat.of(reminder.repeat)
+        if (repeat == Repeat.NONE) {
+            db.reminderDao().update(answered.copy(done = true))
+            cancel(reminder.id)
+        } else {
+            val alreadyMoved = reminder.dueAt - now > repeat.halfPeriodMs
+            setUp(if (alreadyMoved) answered else answered.copy(dueAt = repeat.next(reminder.dueAt, now, zone) ?: reminder.dueAt))
         }
     }
 
@@ -211,6 +256,8 @@ class NotificationActions(
         val todo = db.todoDao().byId(id) ?: return
         when (action) {
             ReminderPrompt.ACTION_TODO_YES -> db.todoDao().update(todo.copy(confirmed = true))
+            ReminderPrompt.ACTION_TODO_ASK_YES -> db.todoDao().update(todo.withoutAsk().copy(done = true, confirmed = true))
+            ReminderPrompt.ACTION_TODO_ASK_NO -> db.todoDao().update(todo.withoutAsk())
             ReminderPrompt.ACTION_TODO_REMIND -> {
                 val due = Instant.ofEpochMilli(now).atZone(zone).toLocalDate().plusDays(1).atTime(9, 0).atZone(zone).toInstant().toEpochMilli()
                 val reminder = Reminder(title = todo.text, dueAt = due, confidence = 1.0, confirmed = true, source = todo.source, origin = todo.origin)

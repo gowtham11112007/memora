@@ -6,6 +6,7 @@
 - **Tracks money automatically:** reads payment and bank notifications from apps you allow, then shows balance, totals, categories and a weekly chart.
 - **Remembers things:** sorts bills, deliveries, tickets and events into Second Brain, with search and pins.
 - **Asks before reminding:** when a message mentions a date, a popup asks whether to set a reminder.
+- **Closes the loop:** when a payment or a "delivered" message shows a reminder or to-do is done, it asks and clears it on a yes.
 - **Answers questions:** about your own records on the phone, and general ones through Gemini if you add a free key.
 - **Summarises by email:** optional weekly totals through Resend.
 

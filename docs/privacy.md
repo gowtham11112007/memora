@@ -40,6 +40,17 @@
 ## App lock
 Off by default. When on, Memora asks for a fingerprint, or the phone's PIN, when opened and again after more than a minute away. Turning it on or off needs the fingerprint too. It also hides the app in recent apps and blocks screenshots. It guards the screens only. Encrypted storage, below, is separate and doesn't depend on it. It needs a screen lock on the phone, and if that lock is later removed, the app stops asking so the user isn't locked out.
 
+## Bank alerts with a safety warning
+Banks end alerts with lines like "Never share your OTP/PIN". That warns about a code and doesn't hold one, so dropping the whole message lost real payments. A message is kept only if all of this is true:
+- Removing the warning leaves no sensitive word.
+- The warning has no run of 3 or more digits, which could be a real code.
+- What's left reads as a finished payment.
+
+The warning is removed before anything is saved. Any other message with one of these words is still dropped whole, including a real OTP that mentions a payment. It can't go to the AI services either.
+
+## Questions about finished reminders
+When a message suggests a reminder or to-do is done, Memora saves the question, a short masked line such as "₹500 sent to Rahul", and the app it came from, beside that reminder or to-do. They stay on the phone in the encrypted database, are worked out by word rules with no AI, and are removed when you answer.
+
 ## Encrypted storage
 Everything in the database is encrypted with SQLCipher (AES-256): records, reminders, to-dos, notes, chats, the notifications-read list and the demo data. Settings → Privacy says "Encrypted on this phone", and that's read from the file itself, so it can't claim encryption that didn't happen.
 
@@ -57,4 +68,5 @@ Off by default. When on, a clear date from a non-chat app is set without asking,
 ## Also
 - `allowBackup=false`, so Android cloud backup never copies the database.
 - Notification access is a system permission the user grants in Android settings; Memora can only open that screen.
-- Android 15 may hide some one-time-code notification content from listeners; that is fine, we drop those anyway.
+- Android 15 and later may hide some one-time-code notification content from listeners, and we drop those anyway. If it ever hides a bank alert, the bell page says so.
+- Memora asks to be left out of battery saving, because Android stopping it is how messages get missed. This uses Android's own question, and you can say no.

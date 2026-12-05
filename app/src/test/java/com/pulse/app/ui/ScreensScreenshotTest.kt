@@ -122,6 +122,7 @@ class ScreensScreenshotTest {
                         Reminder(1, "Electricity bill due", at(10), 0.9, true, false, "sms"),
                         Reminder(2, "Submit lab record", at(17), 1.0, true, true, "manual"),
                         Reminder(3, "Renew insurance", at(19), 0.7, false, false, "sms", origin = "LIC India"),
+                        Reminder(4, "Pay Rahul 500 for lunch", at(9), 1.0, true, false, "manual", doneQuestion = "Did you pay Rahul Kumar?", doneEvidence = "₹500 sent to Rahul Kumar", doneFrom = "com.google.android.apps.nbu.paisa.user"),
                     ),
                     spentByDay = mapOf(today to 145000L, today.minusDays(1) to 50000L),
                 ),
@@ -340,6 +341,7 @@ class ScreensScreenshotTest {
     @Test fun todo() = shot("todo") {
         val todos = listOf(
             com.pulse.app.data.Todo(1, "Please submit the signed form to the office", false, false, now, "com.whatsapp", "Priya"),
+            com.pulse.app.data.Todo(5, "Give Priya her 300 back", false, true, now, "manual", doneQuestion = "Did you pay Priya?", doneEvidence = "₹300 sent to Priya", doneFrom = "com.google.android.apps.nbu.paisa.user"),
             com.pulse.app.data.Todo(2, "Buy a birthday gift for Amma", false, true, now, "manual"),
             com.pulse.app.data.Todo(3, "Finish the hackathon slides", false, true, now, "manual"),
             com.pulse.app.data.Todo(4, "Back up my phone", true, true, now, "manual"),
